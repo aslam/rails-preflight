@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1 (2026-12-08)
+
+- Running it from inside an app whose lockfile was `BUNDLED WITH` Bundler 1.x no longer crashes on Ruby 3.2+ (#35)
+
 ## 0.2.0 (2026-10-30)
 
 - Each step links to its RailsDiff and reminds you to run `bin/rails app:update`; JSON steps carry the link as `railsdiff` (#29)
