@@ -47,6 +47,13 @@ class CliTest < Minitest::Test
     assert_includes rails_preflight("--fail-on", "warnings")[1], "--fail-on must be blockers or broken"
   end
 
+  def test_runs_from_inside_an_app_bundled_with_bundler_1
+    out, err, status = Open3.capture3(RbConfig.ruby, BIN, "--offline", "--format", "json", "--stdout", "8.1", chdir: APP)
+
+    assert status.success?, err
+    assert_equal "5.2.0", JSON.parse(out)["current_rails"]
+  end
+
   private
 
   def rails_preflight(*args, app: APP)
