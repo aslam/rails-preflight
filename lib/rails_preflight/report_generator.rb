@@ -5,7 +5,7 @@ module RailsPreflight
   class ReportGenerator
     include ERB::Util
 
-    KIND_LABELS = { broken: "Broken", blocker: "Blocker", to_fix: "To fix", tip: "Tip", later: "Later" }.freeze
+    KIND_LABELS = { broken: "Removed", blocker: "Blocker", to_fix: "To fix", tip: "Tip", later: "Later" }.freeze
     KIND_CLASSES = { broken: "broken", blocker: "blocker", to_fix: "fix", tip: "tip", later: "later" }.freeze
     # Short label for the right-hand column when a finding has no link
     SECTION_LABELS = { "Gem Compatibility" => "Gems", "Private Gems" => "Gems", "Deprecation Warnings" => "Code",
@@ -363,7 +363,7 @@ module RailsPreflight
       now = count(:to_fix) - later
       first_blocked = steps.find { |step| blockers_in(step[:checks]).positive? }
       [
-        ["broken", count(:broken), "Already broken", "Removed before #{@data[:current_rails] ? minor(@data[:current_rails]) : 'your Rails'}: fails when it runs", "#before"],
+        ["broken", count(:broken), "Already removed", "Gone before #{@data[:current_rails] ? minor(@data[:current_rails]) : 'your Rails'}: fails if it runs; check whether it does", "#before"],
         ["blocker", count(:blockers), "Blockers", "Must be fixed for #{@data[:target_rails]} to work", first_blocked ? "##{step_id(first_blocked[:version])}" : "#steps-h"],
         ["fix", count(:to_fix), "To fix", later.positive? ? "#{now} now, #{later} before later versions" : "Will warn or break along the way", now.positive? ? "#before" : "#ahead-h"],
         ["unknown", count(:unknowns), "Couldn't check", "Review by hand", "#cant-see"]
@@ -401,7 +401,7 @@ module RailsPreflight
       code, rest = rest.partition { |entry| entry[:section] == "Deprecation Warnings" }
       lines = code.sum { |entry| entry[:files].size }
       parts = []
-      parts << "#{broken.size} already broken" if broken.any?
+      parts << "#{broken.size} already removed" if broken.any?
       parts << plural(gems.size, "gem") if gems.any?
       parts << "#{plural(code.size, 'removed API')} (#{plural(lines, 'line')})" if code.any?
       parts << "#{rest.size} more (#{rest.map { |entry| SECTION_LABELS.fetch(entry[:section], entry[:section]) }.uniq.join(', ')})" if rest.any?
@@ -439,7 +439,7 @@ module RailsPreflight
       files = Array(entry[:files])
       lines = files.select { |hit| hit[:line] }
       meta = []
-      meta << occurrence_count(lines) if lines.any?
+      meta << SummaryCalculator.occurrence_count(lines) if lines.any?
       meta << plural(files.map { |hit| hit[:file] }.uniq.size, "file") if files.any?
       meta << "Fix: #{entry[:fix_effort]}" if entry[:fix_effort] && entry[:fix_effort].to_s != "unknown"
       return "" if meta.empty?
@@ -451,16 +451,6 @@ module RailsPreflight
         hit[:line] ? %(<tr><td>#{h(hit[:file])}</td><td class="line">#{h(hit[:line])}</td><td>#{h(hit[:snippet])}</td></tr>) : %(<tr><td>#{h(hit[:file])}</td></tr>)
       end
       %(<details class="occ"><summary>#{spans}</summary><div class="snip"><table>#{rows.join}</table></div></details>)
-    end
-
-    def occurrence_count(hits)
-      total = hits.size
-      test = hits.count { |hit| hit[:test] }
-      text = plural(total, "occurrence")
-      return text if test.zero?
-      return "#{text}, #{total == 1 ? 'in a test' : 'all in tests'}" if test == total
-
-      "#{text} (#{total - test} app, #{test} test)"
     end
 
     # The release notes or source a finding cites; its area when it has none. Links render https only.

@@ -35,6 +35,16 @@ class MarkdownReportTest < Minitest::Test
     refute_includes md, "javascript:"
   end
 
+  def test_a_finding_says_how_many_matches_are_in_tests_and_migrations
+    md = render([{ title: "Deprecation Warnings", status: :failed, checks: [
+      { message: "Gone", status: :failed, removed_in: "5.0", kind: :broken,
+        files: [{ file: "app/a.rb", line: 1, snippet: "a" }, { file: "db/migrate/1_a.rb", line: 2, snippet: "a", migration: true }] }
+    ] }])
+
+    assert_includes md, "Already removed: 1 ·"
+    assert_includes md, "- [ ] **Removed:** Gone · 2 occurrences (1 app, 1 migration)\n"
+  end
+
   private
 
   def render(results)

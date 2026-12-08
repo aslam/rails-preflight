@@ -136,7 +136,7 @@ One self-contained file. It makes no network requests when opened, follows the O
 1.  **Title and verdict**: `app: Rails current to target`, then one sentence: how many steps, when to upgrade Ruby, how many blockers.
 
 2.  **Counts**, each linked to where the findings are:
-    *   **Already broken**: APIs removed before your current Rails, or gems past their last supported Rails. That code fails when it runs, or never runs.
+    *   **Already removed**: APIs removed before your current Rails, or gems past their last supported Rails. That code fails if it runs; it may be dead code, a guarded branch or an old migration, so check whether it does.
     *   **Blockers**: must be fixed before the upgrade can work (e.g. Ruby too old, removed APIs still in use).
     *   **To fix**: will warn or break along the way (deprecations, lagging config), split into now and later versions.
     *   **Couldn't check**: what the tool could not verify (private gems, missing files), to review by hand.
@@ -164,7 +164,7 @@ One self-contained file. It makes no network requests when opened, follows the O
 rails-preflight --format markdown --stdout 7.2 /path/to/your/app
 ```
 
-It's a checklist per step, with `file:line` and the matched line under each finding. It pastes into an issue or PR as is, and opens with a note telling a coding agent to take one step at a time, run the tests after each, and leave "Ahead" and "Couldn't check" alone. From the same Mastodon run ([full sample](docs/sample-report.md)):
+It's a checklist per step, with `file:line` and the matched line under each finding, and how many matches are in tests or old migrations. It pastes into an issue or PR as is, and opens with a note telling a coding agent to take one step at a time, run the tests after each, and leave "Ahead" and "Couldn't check" alone. From the same Mastodon run ([full sample](docs/sample-report.md)):
 
 ```markdown
 ## Step 3: 6.1 to 7.0
@@ -172,7 +172,7 @@ It's a checklist per step, with `file:line` and the matched line under each find
 Needs Ruby 2.7.0–3.2: 2.7.2 works. Run `bin/rails app:update` and compare with [RailsDiff](https://railsdiff.org/6.1.0/7.0.0).
 
 - [ ] **Blocker:** annotate 3.1.1 requires activerecord >= 3.2, < 7.0, so it doesn't install on Rails 7.0. Upgrade it to a release that allows 7.0, or replace it.
-- [ ] **Blocker:** `ActionMailer::DeliveryJob` and `ActionMailer::Parameterized::DeliveryJob` were removed in Rails 7.0. Mail is delivered by `ActionMailer::MailDeliveryJob`. ([source](https://guides.rubyonrails.org/7_0_release_notes.html#action-mailer-removals))
+- [ ] **Blocker:** `ActionMailer::DeliveryJob` and `ActionMailer::Parameterized::DeliveryJob` were removed in Rails 7.0. Mail is delivered by `ActionMailer::MailDeliveryJob`. ([source](https://guides.rubyonrails.org/7_0_release_notes.html#action-mailer-removals)) · 2 occurrences (1 app, 1 test)
   - `config/initializers/delivery_job.rb:1` `ActionMailer::DeliveryJob.class_eval do`
   - `spec/models/user_spec.rb:178` `expect { user.send_confirmation_instructions }.to have_enqueued_job(ActionMailer::DeliveryJob)`
 ```
@@ -220,11 +220,11 @@ The top level holds `schema`, `tool`, `app`, `current_rails`, `target_rails`, `r
 }
 ```
 
-`kind` is `broken`, `blocker`, `to_fix`, `tip` or `unknown`. A finding has only the parts that apply to it: gem findings have `gem`, `version` and `requires`; code findings have `rule`, `confidence` and `files`; what the report couldn't check has `names`.
+`kind` is `broken`, `blocker`, `to_fix`, `tip` or `unknown`. A finding has only the parts that apply to it: gem findings have `gem`, `version` and `requires`; code findings have `rule`, `confidence` and `files`, where each match says whether it's in a `test`, and has `migration: true` under `db/migrate` or `db/post_migrate`; what the report couldn't check has `names`.
 
 ### Gating CI
 
-`--fail-on blockers` exits 1 when anything blocks the upgrade or is already broken; `--fail-on broken` only when something is already broken. It works with any format. In CI, `--offline` keeps the run fully static:
+`--fail-on blockers` exits 1 when anything blocks the upgrade or is already removed; `--fail-on broken` only when something is already removed. It works with any format. In CI, `--offline` keeps the run fully static:
 
 ```bash
 rails-preflight --offline --format json --fail-on blockers 7.2

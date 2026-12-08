@@ -58,7 +58,7 @@ module RailsPreflight
             fix_effort: (rule[:fix_effort] || "low").to_sym,
             confidence: rule[:confidence]&.downcase&.to_sym,
             source: rule[:guide_link],
-            files: occurrences.map { |hit| hit.slice(:file, :line, :snippet, :test) }
+            files: occurrences.map { |hit| hit.slice(:file, :line, :snippet, :test, :migration).compact }
           }
         end
 
@@ -103,6 +103,8 @@ module RailsPreflight
         # A pack is laid out like the app root, so rules see `packs/billing/app/models/x.rb` as `app/models/x.rb`.
         app_path = relative_path.sub(%r{\A#{PACKS_DIR}/[^/]+/}, '')
         test = app_path.start_with?('test/', 'spec/')
+        # Old migrations don't run in production: a schema load replaces them. db/post_migrate too (Mastodon, GitLab).
+        migration = app_path.match?(%r{\Adb/\w*migrate/})
 
         under = ->(paths) { paths.any? { |path| app_path == path || app_path.start_with?("#{path}/") } }
         # A rule with `paths:` only applies under those directories or to those files.
@@ -148,6 +150,7 @@ module RailsPreflight
               file: relative_path,
               line: line_num,
               test: test,
+              migration: (true if migration),
               snippet: redact(line.strip),
               confidence: rule['confidence'],
               guide_link: rule['guide_link'],

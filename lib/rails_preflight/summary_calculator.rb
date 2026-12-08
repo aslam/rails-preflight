@@ -7,7 +7,8 @@ module RailsPreflight
   #   source      URL of the release notes, README or Rails source the finding rests on
   #   rule, confidence    deprecation rule id, and that rule's :high, :medium or :low
   #   gem, version, requires    the gem, its locked version, and the requirement that fails
-  #   files       [{ file:, line:, snippet:, test: }] where it's used; line, snippet and test for code matches only
+  #   files       [{ file:, line:, snippet:, test:, migration: }] where it's used; line, snippet and test for code
+  #               matches only, migration only when true (db/migrate, db/post_migrate)
   #   names       what the report couldn't check, e.g. private gems
   class SummaryCalculator
     # Explicit check[:kind] (:broken, :unknown, :tip) wins; otherwise failures block and warnings need fixing.
@@ -47,6 +48,18 @@ module RailsPreflight
       }
     end
 
+    # "3 occurrences (1 app, 2 test)": where a rule's matches are, since tests and old migrations aren't production code.
+    def self.occurrence_count(hits)
+      total = hits.size
+      where = { "test" => hits.count { |hit| hit[:test] }, "migration" => hits.count { |hit| hit[:migration] } }
+      text = "#{total} #{total == 1 ? 'occurrence' : 'occurrences'}"
+      return text if where.values.sum.zero?
+
+      where.each { |name, count| return "#{text}, #{total == 1 ? "in a #{name}" : "all in #{name}s"}" if count == total }
+      split = ["#{total - where.values.sum} app", *where.reject { |_, count| count.zero? }.map { |name, count| "#{count} #{name}" }]
+      "#{text} (#{split.join(', ')})"
+    end
+
     private
 
     # One sentence on the shape of the upgrade, from the counts.
@@ -68,7 +81,7 @@ module RailsPreflight
         else "#{blockers} #{blockers == 1 ? 'blocker' : 'blockers'}#{", #{gems == blockers ? 'all' : gems} of them #{gems == 1 && blockers == 1 ? 'a gem' : 'gems'}" if gems.positive?}."
         end
       broken = findings(:broken).size
-      [route, blocking, ("#{broken} #{broken == 1 ? 'is' : 'are'} already broken today." if broken.positive?)].compact.join(" ")
+      [route, blocking, ("#{broken} #{broken == 1 ? 'uses' : 'use'} what your Rails already removed." if broken.positive?)].compact.join(" ")
     end
 
     def kind(check)

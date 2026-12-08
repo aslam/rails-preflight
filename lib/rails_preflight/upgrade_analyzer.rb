@@ -82,7 +82,7 @@ module RailsPreflight
                                            current_max_ruby: current_rails_rules&.dig('max_ruby'))
       report_data[:summary] = summary_calc.calculate
       summary = report_data[:summary]
-      @out.puts "#{"Already broken: #{summary[:broken].size} · " if summary[:broken].any?}Blockers: #{summary[:blockers].size} · To fix: #{summary[:to_fix].size} · Couldn't check: #{summary[:unknowns].size}"
+      @out.puts "#{"Already removed: #{summary[:broken].size} · " if summary[:broken].any?}Blockers: #{summary[:blockers].size} · To fix: #{summary[:to_fix].size} · Couldn't check: #{summary[:unknowns].size}"
       summary[:broken].each { |b| @out.puts "  ‼ #{b[:section]}: #{b[:message]}" }
       summary[:blockers].each { |b| @out.puts "  ✗ #{b[:section]}: #{b[:message]}" }
 

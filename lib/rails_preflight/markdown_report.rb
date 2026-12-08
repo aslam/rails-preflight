@@ -2,7 +2,7 @@ module RailsPreflight
   # The report as Markdown: for issues, PRs and coding agents. Takes the same data as ReportGenerator
   # and renders only the findings' parts, never the HTML.
   class MarkdownReport
-    LABELS = { broken: "Broken", blocker: "Blocker", to_fix: "To fix", tip: "Tip" }.freeze
+    LABELS = { broken: "Removed", blocker: "Blocker", to_fix: "To fix", tip: "Tip" }.freeze
 
     def initialize(data)
       @data = data
@@ -13,7 +13,7 @@ module RailsPreflight
       out = []
       out << "# #{@data[:app]}: Rails #{@data[:current_rails] || 'unknown'} to #{@data[:target_rails]}"
       out << @summary[:verdict]
-      counts = { "Already broken" => :broken, "Blockers" => :blockers, "To fix" => :to_fix, "Couldn't check" => :unknowns }
+      counts = { "Already removed" => :broken, "Blockers" => :blockers, "To fix" => :to_fix, "Couldn't check" => :unknowns }
       out << counts.map { |label, key| "#{label}: #{@summary.fetch(key, []).size}" }.join(" · ")
       out << "> For a coding agent: take one step at a time, in order. After each step, run the test suite and fix what fails " \
              "before starting the next. Leave \"Ahead\" and \"Couldn't check\" alone unless asked."
@@ -49,7 +49,9 @@ module RailsPreflight
       label = LABELS.fetch(entry[:kind], entry[:kind].to_s)
       box = entry[:kind] == :tip ? "-" : "- [ ]"
       cite = " ([source](#{entry[:source]}))" if entry[:source].to_s.start_with?("https://")
-      lines = ["#{box} **#{label}:** #{text(entry[:message])}#{cite}"]
+      hits = Array(entry[:files])
+      where = " · #{SummaryCalculator.occurrence_count(hits)}" if hits.any? { |hit| hit[:test] || hit[:migration] }
+      lines = ["#{box} **#{label}:** #{text(entry[:message])}#{cite}#{where}"]
       Array(entry[:files]).each do |hit|
         place = hit[:line] ? "#{hit[:file]}:#{hit[:line]}" : hit[:file]
         lines << "  - #{code(place)}#{" #{code(hit[:snippet])}" if hit[:snippet]}"
