@@ -1,4 +1,7 @@
 # lib/rails_preflight/upgrade_analyzer.rb
+# Run from inside an app, RubyGems would load the Bundler its lockfile was BUNDLED WITH;
+# Bundler 1.x crashes on Ruby 3.2+ (String#untaint is gone).
+gem 'bundler', '>= 2'
 require 'bundler'
 require 'json'
 require 'net/http'
