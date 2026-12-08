@@ -2,7 +2,7 @@
   "schema": 1,
   "tool": {
     "name": "rails-preflight",
-    "version": "0.2.0"
+    "version": "0.2.1"
   },
   "app": "mastodon",
   "current_rails": "5.2.4.4",
