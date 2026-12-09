@@ -25,6 +25,7 @@ module RailsPreflight
         note = ["#{step[:ruby]}.", ("Run `bin/rails app:update` and compare with [RailsDiff](#{step[:railsdiff]})." if step[:railsdiff])]
         out << section(title, step[:checks], note.compact.join(" "))
       end
+      out << next_lane if @data[:next_lane]
       @summary.fetch(:ahead, {}).each do |version, entries|
         out << section("Ahead: removed in #{version}, not needed for #{@data[:target_rails]}", entries)
       end
@@ -37,6 +38,17 @@ module RailsPreflight
     end
 
     private
+
+    # What the dual boot's other lockfile has that this one doesn't, and the reverse; what both have is the report above.
+    def next_lane
+      comparison = @data[:next_lane]
+      other = comparison.reports[1]
+      counts = { "Already removed" => "broken", "Blockers" => "blockers", "To fix" => "to_fix", "Couldn't check" => "unknowns" }
+      sections = comparison.sections(3, both: false)
+      ["## Dual boot: #{comparison.labels[1]}",
+       "On Rails #{other['current_rails'] || 'unknown'}: #{counts.map { |label, key| "#{label}: #{other.dig('counts', key).to_i}" }.join(' · ')}",
+       *(sections.empty? ? ["The same findings as #{comparison.labels[0]}."] : sections)].join("\n\n")
+    end
 
     def section(title, entries, note = nil)
       lines = entries.map { |entry| finding(entry) }

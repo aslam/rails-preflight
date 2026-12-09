@@ -1,11 +1,12 @@
 require 'erb'
+require 'json'
 require_relative 'version'
 
 module RailsPreflight
   class ReportGenerator
     include ERB::Util
 
-    KIND_LABELS = { broken: "Removed", blocker: "Blocker", to_fix: "To fix", tip: "Tip", later: "Later" }.freeze
+    KIND_LABELS = { broken: "Removed", blocker: "Blocker", to_fix: "To fix", tip: "Tip", later: "Later", unknown: "Couldn't check" }.freeze
     KIND_CLASSES = { broken: "broken", blocker: "blocker", to_fix: "fix", tip: "tip", later: "later" }.freeze
     # Short label for the right-hand column when a finding has no link
     SECTION_LABELS = { "Gem Compatibility" => "Gems", "Private Gems" => "Gems", "Deprecation Warnings" => "Code",
@@ -262,6 +263,22 @@ module RailsPreflight
             <% end %>
           </section>
 
+          <% if (lane = @data[:next_lane]) %>
+            <% other = lane.reports[1] %>
+            <section class="block" id="dual-boot" aria-labelledby="dual-h">
+              <h2 id="dual-h">Dual boot: <%= h(lane.labels[1]) %></h2>
+              <p class="empty">On Rails <%= h(other["current_rails"] || "unknown") %>: <%= h(plural(other.dig("counts", "blockers").to_i, "blocker")) %>, <%= h(other.dig("counts", "broken").to_i) %> already removed. Below is only what differs from <%= h(lane.labels[0]) %>; the steps above cover the rest.</p>
+              <% groups = next_lane_groups(lane) %>
+              <% groups.each do |title, entries| %>
+                <article class="step">
+                  <div class="step-head"><h3><%= h(title) %></h3><span class="tag"><%= entries.size %></span></div>
+                  <ul class="rows"><% entries.each do |entry| %><%= row_html(entry) %><% end %></ul>
+                </article>
+              <% end %>
+              <% if groups.empty? %><p class="empty">The same findings as <%= h(lane.labels[0]) %>.</p><% end %>
+            </section>
+          <% end %>
+
           <% if ahead.any? %>
             <section class="block" aria-labelledby="ahead-h">
               <h2 id="ahead-h">Ahead of <%= h(@data[:target_rails]) %></h2>
@@ -392,6 +409,19 @@ module RailsPreflight
     end
 
     # A short summary of a step's work, by kind and area.
+    # The dual-boot comparison's findings, keyed as the rows take them, each message ending with its step and what changed.
+    def next_lane_groups(lane)
+      diff = lane.diff
+      { "Only with #{lane.labels[0]}" => diff[:only_a], "Only with #{lane.labels[1]}" => diff[:only_b], "Changed" => diff[:changed] }
+        .reject { |_, findings| findings.empty? }
+        .transform_values do |findings|
+          findings.map do |finding|
+            entry = JSON.parse(JSON.generate(finding), symbolize_names: true)
+            entry.merge(kind: entry[:kind].to_sym, message: "#{entry[:message]} (#{[lane.step(finding), *entry[:changes]].join('; ')})")
+          end
+        end
+    end
+
     def what_to_do(entries)
       work = entries.reject { |entry| entry[:kind] == :tip }
       return "Nothing found." if work.empty?

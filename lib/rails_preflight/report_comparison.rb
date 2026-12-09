@@ -3,7 +3,7 @@ require_relative 'json_report'
 require_relative 'markdown_report'
 
 module RailsPreflight
-  # Compares two JSON reports as Markdown: findings only in one, changed between them, or in both. For the two
+  # Compares two JSON reports: findings only in one, changed between them, or in both. For the two
   # sides of a dual boot (Gemfile and Gemfile.next) or for one app at two points in time.
   # A finding matches across reports by its rule id; one without (gems, Ruby, config) by section, gem and message
   # with the numbers taken out, so "nsa 0.2.7 caps Rails at 6.0" and "nsa 0.3.0 caps Rails at 6.1" are one finding.
@@ -23,28 +23,55 @@ module RailsPreflight
       rescue JSON::ParserError
         raise Error, "#{path} isn't valid JSON."
       end
+      @labels = pick_labels
+    end
+
+    attr_reader :reports, :labels
+
+    # The findings, as the JSON has them plus "step", sorted worst first: only in the first report, only in the
+    # second, changed (the second's finding, with "changes" saying how), and the same in both.
+    def diff
+      @diff ||= begin
+        a, b = @reports.map { |report| findings(report) }
+        result = { only_a: [], only_b: [], changed: [], same: [] }
+        (a.keys | b.keys).sort_by { |key| order((b[key] || a[key]).first) }.each do |key|
+          left, right = a.fetch(key, []), b.fetch(key, [])
+          left.zip(right).each do |x, y|
+            next result[:only_a] << x if y.nil?
+
+            list = changes(x, y)
+            list.empty? ? result[:same] << y : result[:changed] << y.merge("changes" => list)
+          end
+          result[:only_b].concat(right.drop(left.size))
+        end
+        result
+      end
     end
 
     def generate
-      a, b = @reports.map { |report| findings(report) }
-      only_a, only_b, changed, same = [], [], [], []
-      (a.keys | b.keys).sort_by { |key| order((b[key] || a[key]).first) }.each do |key|
-        left, right = a.fetch(key, []), b.fetch(key, [])
-        left.zip(right).each { |x, y| y.nil? ? only_a << x : (changes(x, y).empty? ? same : changed) << [x, y] }
-        only_b.concat(right.drop(left.size))
-      end
-
-      @labels = labels
       out = ["# Comparing #{@labels[0]} with #{@labels[1]}", header]
       if @reports.map { |report| report["target_rails"] }.uniq.size > 1
         out << "The targets differ, so a step only one of them reaches shows up on one side only."
       end
-      out << section_for("Only with #{@labels[0]}", only_a.map { |x| line(x) })
-      out << section_for("Only with #{@labels[1]}", only_b.map { |y| line(y) })
-      out << section_for("Changed", changed.map { |x, y| "#{line(y)}\n  - #{changes(x, y).join('; ')}" })
-      out << section_for("In both", same.map { |_, y| line(y) })
-      out << "No differences." if only_a.empty? && only_b.empty? && changed.empty?
-      "#{out.compact.join("\n\n")}\n"
+      out.concat(sections)
+      out << "No differences." if diff.values_at(:only_a, :only_b, :changed).all?(&:empty?)
+      "#{out.join("\n\n")}\n"
+    end
+
+    # Markdown sections at the given heading level; both: false leaves out what the two have in common.
+    def sections(level = 2, both: true)
+      [section_for(level, "Only with #{@labels[0]}", diff[:only_a].map { |x| line(x) }),
+       section_for(level, "Only with #{@labels[1]}", diff[:only_b].map { |y| line(y) }),
+       section_for(level, "Changed", diff[:changed].map { |y| "#{line(y)}\n  - #{y['changes'].join('; ')}" }),
+       (section_for(level, "In both", diff[:same].map { |y| line(y) }) if both)].compact
+    end
+
+    def kind_label(finding)
+      KINDS.fetch(finding["kind"], finding["kind"])
+    end
+
+    def step(finding)
+      { "before" => "Before you start", nil => "Couldn't check" }.fetch(finding["step"]) { "Rails #{finding['step']}" }
     end
 
     private
@@ -67,26 +94,22 @@ module RailsPreflight
     end
 
     # The lockfiles name the two sides of a dual boot; commits name two runs of one app; file names do otherwise.
-    def labels
+    def pick_labels
       [@reports.map { |r| r.dig("scanned", "lockfile") }, @reports.map { |r| r.dig("scanned", "commit")&.slice(0, 7) },
        @paths.map { |path| File.basename(path) }].find { |pair| pair.all? && pair.uniq.size == 2 } || @paths
     end
 
-    def section_for(title, lines)
-      "## #{title} (#{lines.size})\n\n#{lines.join("\n")}" if lines.any?
+    def section_for(level, title, lines)
+      "#{'#' * level} #{title} (#{lines.size})\n\n#{lines.join("\n")}" if lines.any?
     end
 
     def line(finding)
-      "- #{[KINDS.fetch(finding['kind'], finding['kind']), (step(finding) if finding['step']), text(finding['message'])].compact.join(' · ')}"
-    end
-
-    def step(finding)
-      { "before" => "Before you start", nil => "Couldn't check" }.fetch(finding["step"]) { "Rails #{finding['step']}" }
+      "- #{[kind_label(finding), (step(finding) if finding['step']), text(finding['message'])].compact.join(' · ')}"
     end
 
     def changes(x, y)
       list = []
-      list << "#{KINDS.fetch(x['kind'], x['kind'])} → #{KINDS.fetch(y['kind'], y['kind'])}" if x["kind"] != y["kind"]
+      list << "#{kind_label(x)} → #{kind_label(y)}" if x["kind"] != y["kind"]
       list << "#{step(x)} → #{step(y)}" if x["step"] != y["step"]
       list << "#{x['gem']} #{x['version']} → #{y['version']}" if x["gem"] && x["version"] != y["version"]
       sizes = [x, y].map { |f| f["files"]&.size.to_i }

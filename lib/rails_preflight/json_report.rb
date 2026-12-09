@@ -32,10 +32,20 @@ module RailsPreflight
         ahead: @summary.fetch(:ahead, {}).transform_values { |entries| entries.map { |entry| finding(entry) } },
         cant_see: @summary.fetch(:cant_see, []).map { |entry| finding(entry) }
       }
+      report[:next_lane] = next_lane if @data[:next_lane]
       "#{JSON.pretty_generate(report)}\n"
     end
 
     private
+
+    # A dual boot's other lockfile, scanned for the same target: what only one side has, and what changed.
+    def next_lane
+      comparison = @data[:next_lane]
+      other = comparison.reports[1]
+      diff = comparison.diff
+      { lockfile: other.dig("scanned", "lockfile"), current_rails: other["current_rails"], counts: other["counts"],
+        only_current: diff[:only_a], only_next: diff[:only_b], changed: diff[:changed] }
+    end
 
     # :status is how the analyzer saw it; :kind is what the report counts it as.
     def finding(entry)

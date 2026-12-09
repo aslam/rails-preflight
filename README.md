@@ -185,7 +185,7 @@ Needs Ruby 2.7.0–3.2: 2.7.2 works. Run `bin/rails app:update` and compare with
 rails-preflight --format json --stdout 7.2 /path/to/your/app | jq '.counts'
 ```
 
-The top level holds `schema`, `tool`, `app`, `scanned` (the lockfile and its SHA-256, the git commit, and whether the app had uncommitted changes, so two reports can be compared; `null` where there is no lockfile or git), `current_rails`, `target_rails`, `ruby`, `offline`, `verdict` and `counts`, then the findings in `before` (before the first step), `steps` (each with `from`, `version`, its Ruby note, `railsdiff` and `findings`), `ahead` (keyed by the Rails version that removes them) and `cant_see`. There's no timestamp, so the same app gives the same output. Schema 1 may still change before 1.0; the number goes up when it does. A step from the same run, shortened ([full sample](docs/sample-report.json)):
+The top level holds `schema`, `tool`, `app`, `scanned` (the lockfile and its SHA-256, the git commit, and whether the app had uncommitted changes, so two reports can be compared; `null` where there is no lockfile or git), `current_rails`, `target_rails`, `ruby`, `offline`, `verdict` and `counts`, then the findings in `before` (before the first step), `steps` (each with `from`, `version`, its Ruby note, `railsdiff` and `findings`), `ahead` (keyed by the Rails version that removes them) and `cant_see`. A dual-boot app also gets `next_lane`: the other lockfile, its Rails and counts, and the findings in `only_current`, `only_next` and `changed` (each with its `step`, and `changes` saying what changed). There's no timestamp, so the same app gives the same output. Schema 1 may still change before 1.0; the number goes up when it does. A step from the same run, shortened ([full sample](docs/sample-report.json)):
 
 ```json
 {
@@ -230,9 +230,11 @@ The top level holds `schema`, `tool`, `app`, `scanned` (the lockfile and its SHA
 rails-preflight --offline --format json --fail-on blockers 7.2
 ```
 
-### Comparing two reports
+### Dual boot and comparing two reports
 
-`rails-preflight compare A.json B.json` prints, as Markdown, which findings are only in one report, which changed (kind, step, gem version, number of matches), and which are in both. For a dual-boot app, it compares the two sides:
+When the app has `Gemfile.next.lock` (next_rails) or `Gemfile_next.lock` (bootboot), the report scans that lockfile too, for the same target, and adds a "Dual boot" section: findings only one side has, and findings that changed between them. What both sides share is the report itself. Online, this looks gems up twice.
+
+`rails-preflight compare A.json B.json` does the same for any two JSON reports, as Markdown, and also lists what's in both. Run it on the two sides of a dual boot by hand:
 
 ```bash
 rails-preflight --format json --stdout 7.2 > current.json

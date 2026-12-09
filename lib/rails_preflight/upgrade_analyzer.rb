@@ -21,7 +21,7 @@ module RailsPreflight
     # format: :html, :markdown or :json, written into the app as rails_preflight_report.<ext>.
     # stdout: print the report instead of writing it, with progress on stderr, for pipes and coding agents.
     # run returns the summary (nil when there's nothing to upgrade to), so the caller can set the exit code.
-    def initialize(target_rails = nil, project_path = Dir.pwd, offline: false, format: :html, stdout: false, gemfile: nil)
+    def initialize(target_rails = nil, project_path = Dir.pwd, offline: false, format: :html, stdout: false, gemfile: nil, lockfile: nil)
       @target_rails = target_rails
       @offline = offline
       @format = format
@@ -33,7 +33,10 @@ module RailsPreflight
       gemfile = File.expand_path(gemfile, project_path) if gemfile
       inside = gemfile&.start_with?(File.join(File.expand_path(project_path), ""))
       @gemfile_path = inside ? gemfile : File.expand_path("Gemfile", project_path)
-      @lockfile_path = "#{@gemfile_path}.lock"
+      # lockfile: for bootboot, whose next lockfile is Gemfile_next.lock beside the one Gemfile.
+      @lockfile_path = lockfile ? File.expand_path(lockfile, project_path) : "#{@gemfile_path}.lock"
+      # Only the default Gemfile looks for the other side of a dual boot, so the other side never recurses.
+      @compare_next = @gemfile_path == File.expand_path("Gemfile", project_path) && lockfile.nil?
       @rules = YAML.load_file(DATA_PATH)
     end
 
@@ -53,6 +56,33 @@ module RailsPreflight
 
       @out.puts "🔍 Starting Audit: Rails #{current_rails || 'unknown'} → #{@target_rails}..."
 
+      report_data = analyze
+      report_data[:next_lane] = next_lane(report_data) if @compare_next
+      summary = report_data[:summary]
+      @out.puts "#{"Already removed: #{summary[:broken].size} · " if summary[:broken].any?}Blockers: #{summary[:blockers].size} · To fix: #{summary[:to_fix].size} · Couldn't check: #{summary[:unknowns].size}"
+      summary[:broken].each { |b| @out.puts "  ‼ #{b[:section]}: #{b[:message]}" }
+      summary[:blockers].each { |b| @out.puts "  ✗ #{b[:section]}: #{b[:message]}" }
+
+      renderer, extension = { html: [ReportGenerator, "html"], markdown: [MarkdownReport, "md"], json: [JsonReport, "json"] }.fetch(@format)
+      report = renderer.new(report_data).generate
+      if @stdout
+        $stdout.print report
+      else
+        output_path = File.join(@project_path, "rails_preflight_report.#{extension}")
+        File.write(output_path, report)
+        @out.puts "\n✅ Report generated at: #{output_path}"
+        @out.puts "   Open it in your browser to see the results." if @format == :html
+      end
+      if defaulted && @target_rails != latest_known_rails
+        @out.puts "\nLatest known is #{latest_known_rails}: run `rails-preflight #{latest_known_rails}` for the full path."
+      end
+      summary
+    end
+
+    protected
+
+    # Every analyzer's results and their summary, as the renderers take them. Prints only lookup progress.
+    def analyze
       results = []
       database_rules = @rules.fetch('database_rules', []).select { |rule| Gem::Version.new(rule['since']) <= Gem::Version.new(@target_rails) }
 
@@ -80,32 +110,24 @@ module RailsPreflight
         results: results
       }
 
-      # Calculate Summary
       summary_calc = SummaryCalculator.new(results, @target_rails, current_rails&.to_s, hops: upgrade_hops, app_ruby: app_ruby.first,
                                            current_max_ruby: current_rails_rules&.dig('max_ruby'))
       report_data[:summary] = summary_calc.calculate
-      summary = report_data[:summary]
-      @out.puts "#{"Already removed: #{summary[:broken].size} · " if summary[:broken].any?}Blockers: #{summary[:blockers].size} · To fix: #{summary[:to_fix].size} · Couldn't check: #{summary[:unknowns].size}"
-      summary[:broken].each { |b| @out.puts "  ‼ #{b[:section]}: #{b[:message]}" }
-      summary[:blockers].each { |b| @out.puts "  ✗ #{b[:section]}: #{b[:message]}" }
-
-      renderer, extension = { html: [ReportGenerator, "html"], markdown: [MarkdownReport, "md"], json: [JsonReport, "json"] }.fetch(@format)
-      report = renderer.new(report_data).generate
-      if @stdout
-        $stdout.print report
-      else
-        output_path = File.join(@project_path, "rails_preflight_report.#{extension}")
-        File.write(output_path, report)
-        @out.puts "\n✅ Report generated at: #{output_path}"
-        @out.puts "   Open it in your browser to see the results." if @format == :html
-      end
-      if defaulted && @target_rails != latest_known_rails
-        @out.puts "\nLatest known is #{latest_known_rails}: run `rails-preflight #{latest_known_rails}` for the full path."
-      end
-      summary
+      report_data
     end
 
     private
+
+    # The other side of a dual boot (next_rails' Gemfile.next.lock, or bootboot's Gemfile_next.lock) scanned for the same
+    # target and compared with this one, so the report can say what only one side has. nil without one.
+    def next_lane(report_data)
+      gemfile, lockfile = [%w[Gemfile.next Gemfile.next.lock], %w[Gemfile Gemfile_next.lock]].find { |_, lock| File.exist?(File.join(@project_path, lock)) }
+      return unless gemfile && File.exist?(File.join(@project_path, gemfile))
+
+      @out.puts "Dual boot: scanning #{lockfile} for Rails #{@target_rails} too..."
+      other = UpgradeAnalyzer.new(@target_rails, @project_path, offline: @offline, stdout: @stdout, gemfile: gemfile, lockfile: lockfile).analyze
+      ReportComparison.new([lockfile_name, JsonReport.new(report_data).generate], [lockfile, JsonReport.new(other).generate])
+    end
 
     def check_rails_version
       result = { title: "Rails Version", status: :passed, checks: [], confidence: :high }
