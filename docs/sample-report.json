@@ -5,6 +5,12 @@
     "version": "0.2.1"
   },
   "app": "mastodon",
+  "scanned": {
+    "lockfile": "Gemfile.lock",
+    "lockfile_sha256": "42e32e3b703bcdbe028e1a729cf2bb204660a7025fdfdd9d3b61ed1081f65178",
+    "commit": null,
+    "uncommitted_changes": null
+  },
   "current_rails": "5.2.4.4",
   "target_rails": "7.0",
   "ruby": {

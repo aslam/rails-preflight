@@ -3,8 +3,10 @@
 # Bundler 1.x crashes on Ruby 3.2+ (String#untaint is gone).
 gem 'bundler', '>= 2'
 require 'bundler'
+require 'digest'
 require 'json'
 require 'net/http'
+require 'open3'
 require 'yaml'
 require_relative 'summary_calculator'
 
@@ -72,6 +74,7 @@ module RailsPreflight
         current_rails: current_rails&.to_s,
         ruby: app_ruby,
         offline: @offline,
+        scanned: scanned,
         looked_up: @looked_up,
         later_rails: known_rails_versions.select { |v| Gem::Version.correct?(@target_rails) && Gem::Version.new(v) > Gem::Version.new(@target_rails) },
         results: results
@@ -414,6 +417,26 @@ module RailsPreflight
     def lockfile
       return @lockfile if defined?(@lockfile)
       @lockfile = File.exist?(@lockfile_path) ? Bundler::LockfileParser.new(File.read(@lockfile_path)) : nil
+    end
+
+    # What this report was made from, so two reports can be compared: the lockfile and its SHA-256, and the git
+    # commit with whether the app has uncommitted changes (its own report files aside). Read-only; nil without git.
+    def scanned
+      lockfile = File.exist?(@lockfile_path)
+      commit = git("rev-parse", "HEAD")&.strip
+      {
+        lockfile: (@lockfile_path.delete_prefix(File.join(File.expand_path(@project_path), "")) if lockfile),
+        lockfile_sha256: (Digest::SHA256.file(@lockfile_path).hexdigest if lockfile),
+        commit: commit,
+        uncommitted_changes: (!git("status", "--porcelain", "--", ".", ":(exclude)rails_preflight_report.*").to_s.empty? if commit)
+      }
+    end
+
+    def git(*args)
+      out, status = Open3.capture2("git", "-C", @project_path, *args, err: File::NULL)
+      out if status.success?
+    rescue SystemCallError # no git installed
+      nil
     end
 
     def lockfile_name

@@ -1,5 +1,6 @@
 require "minitest/autorun"
 require "json"
+require "digest"
 require "open3"
 require "tmpdir"
 require "fileutils"
@@ -39,6 +40,28 @@ class CliTest < Minitest::Test
       assert File.read(File.join(app, "rails_preflight_report.md")).start_with?("# app: Rails")
       assert_equal 1, JSON.parse(File.read(File.join(app, "rails_preflight_report.json")))["schema"]
       refute File.exist?(File.join(app, "rails_preflight_report.html"))
+    end
+  end
+
+  def test_json_says_what_it_scanned
+    Dir.mktmpdir do |dir|
+      app = File.join(dir, "app")
+      FileUtils.cp_r(APP, app)
+      scanned = -> { rails_preflight("--format", "json", app: app) && JSON.parse(File.read(File.join(app, "rails_preflight_report.json")))["scanned"] }
+
+      assert_equal({ "lockfile" => "Gemfile.lock", "lockfile_sha256" => Digest::SHA256.file(File.join(app, "Gemfile.lock")).hexdigest, "commit" => nil, "uncommitted_changes" => nil }, scanned.call)
+
+      git = ->(*args) { Open3.capture2e("git", "-C", app, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", *args) }
+      File.delete(File.join(app, "rails_preflight_report.json")) # so later runs write it untracked
+      git.call("init", "-q")
+      git.call("add", ".")
+      git.call("commit", "-q", "-m", "app")
+      head = git.call("rev-parse", "HEAD")[0].strip
+      scanned.call
+      assert_equal [head, false], scanned.call.values_at("commit", "uncommitted_changes"), "the last run's report isn't a change"
+
+      File.write(File.join(app, "Gemfile"), "# edited\n", mode: "a")
+      assert_equal [head, true], scanned.call.values_at("commit", "uncommitted_changes")
     end
   end
 

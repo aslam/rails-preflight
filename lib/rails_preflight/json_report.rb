@@ -18,6 +18,7 @@ module RailsPreflight
         schema: SCHEMA,
         tool: { name: "rails-preflight", version: VERSION },
         app: @data[:app],
+        scanned: @data[:scanned],
         current_rails: @data[:current_rails],
         target_rails: @data[:target_rails],
         ruby: ({ version: ruby, source: source } if ruby),
