@@ -230,6 +230,18 @@ The top level holds `schema`, `tool`, `app`, `scanned` (the lockfile and its SHA
 rails-preflight --offline --format json --fail-on blockers 7.2
 ```
 
+### Comparing two reports
+
+`rails-preflight compare A.json B.json` prints, as Markdown, which findings are only in one report, which changed (kind, step, gem version, number of matches), and which are in both. For a dual-boot app, it compares the two sides:
+
+```bash
+rails-preflight --format json --stdout 7.2 > current.json
+BUNDLE_GEMFILE=Gemfile.next rails-preflight --format json --stdout 7.2 > next.json
+rails-preflight compare current.json next.json
+```
+
+A gem bumped in `Gemfile.next` shows as changed, for example "Rails 6.0 → Rails 7.0; nsa 0.2.7 → 0.2.8" when the bump moves its cap to a later step. Code that's already removed on the next Rails shows as "Blocker → Already removed". Compare an old report with a new one to see what an upgrade branch fixed. Findings match by rule id, or by gem and message for the rest, and findings past the target are left out.
+
 ## Roadmap
 
 What's planned is in [ROADMAP.md](ROADMAP.md).
