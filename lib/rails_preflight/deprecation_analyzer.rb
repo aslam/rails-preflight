@@ -24,8 +24,9 @@ module RailsPreflight
     # Snippets go into a report people print and share: on a line that names a secret, values are hidden.
     SECRET_NAME = /secret|token|passw(?:or)?d|api_?key|access_?key|private_?key|credential/i
 
-    def initialize(root_path = Dir.pwd, database_path = DATA_PATH, target_rails: nil, current_rails: nil, lockfile_path: nil)
+    def initialize(root_path = Dir.pwd, database_path = DATA_PATH, target_rails: nil, current_rails: nil, lockfile_path: nil, status: nil)
       @root_path = root_path
+      @status = status # called with a progress line once the files are listed
       @lockfile_path = lockfile_path || File.join(root_path, "Gemfile.lock")
       @rules = YAML.load_file(database_path)
       @target_rails = target_rails
@@ -96,6 +97,7 @@ module RailsPreflight
         Dir.glob(globs.map { |glob| File.join(@root_path, glob) }).each { |file| files[file] ||= kind }
       end
 
+      @status&.call("Scanning #{files.size.to_s.reverse.scan(/\d{1,3}/).join(',').reverse} files for code that Rails #{@target_rails} or earlier removes...")
       files.each do |file, kind|
         next if File.directory?(file)
 

@@ -21,7 +21,7 @@ module RailsPreflight
     # format: :html, :markdown or :json, written into the app as rails_preflight_report.<ext>.
     # stdout: print the report instead of writing it, with progress on stderr, for pipes and coding agents.
     # run returns the summary (nil when there's nothing to upgrade to), so the caller can set the exit code.
-    def initialize(target_rails = nil, project_path = Dir.pwd, offline: false, format: :html, stdout: false, gemfile: nil, lockfile: nil)
+    def initialize(target_rails = nil, project_path = Dir.pwd, offline: false, format: :html, stdout: false, gemfile: nil, lockfile: nil, status_prefix: "")
       @target_rails = target_rails
       @offline = offline
       @format = format
@@ -37,6 +37,7 @@ module RailsPreflight
       @lockfile_path = lockfile ? File.expand_path(lockfile, project_path) : "#{@gemfile_path}.lock"
       # Only the default Gemfile looks for the other side of a dual boot, so the other side never recurses.
       @compare_next = @gemfile_path == File.expand_path("Gemfile", project_path) && lockfile.nil?
+      @status_prefix = status_prefix # indents the dual boot's second scan under its own line
       @rules = YAML.load_file(DATA_PATH)
     end
 
@@ -86,15 +87,18 @@ module RailsPreflight
       results = []
       database_rules = @rules.fetch('database_rules', []).select { |rule| Gem::Version.new(rule['since']) <= Gem::Version.new(@target_rails) }
 
+      status "Checking Rails, Ruby and the #{lockfile_specs.size} gems in #{lockfile_name}..."
       results << check_rails_version
       results << check_ruby_version
       results << scan_gems
+      status "Checking Docker, CI and dual boot..."
       results << DockerAnalyzer.new(@project_path, checked_ruby: @eol_checked_ruby).run
       results << DualBootAnalyzer.new(@project_path).run
       results << GemAnalyzer.new(@project_path, lockfile_specs, hops: upgrade_hops.map { |hop| hop[:version] }, direct: lockfile&.dependencies&.keys || [],
                                  last_releases: (@last_releases || {} unless @offline), target_released: target_rails_rules&.dig('released')).run
       results << DeprecationAnalyzer.new(@project_path, target_rails: @target_rails, current_rails: current_rails&.to_s,
-                                         lockfile_path: @lockfile_path).run
+                                         lockfile_path: @lockfile_path, status: method(:status)).run
+      status "Checking config and the database schema..."
       results << ConfigAnalyzer.new(@project_path, current_rails, target_rails: @target_rails).run
       results << DatabaseAnalyzer.new(@project_path, database_rules).run
 
@@ -125,8 +129,12 @@ module RailsPreflight
       return unless gemfile && File.exist?(File.join(@project_path, gemfile))
 
       @out.puts "Dual boot: scanning #{lockfile} for Rails #{@target_rails} too..."
-      other = UpgradeAnalyzer.new(@target_rails, @project_path, offline: @offline, stdout: @stdout, gemfile: gemfile, lockfile: lockfile).analyze
+      other = UpgradeAnalyzer.new(@target_rails, @project_path, offline: @offline, stdout: @stdout, gemfile: gemfile, lockfile: lockfile, status_prefix: "  ").analyze
       ReportComparison.new([lockfile_name, JsonReport.new(report_data).generate], [lockfile, JsonReport.new(other).generate])
+    end
+
+    def status(line)
+      @out.puts "#{@status_prefix}#{line}"
     end
 
     def check_rails_version
@@ -274,7 +282,7 @@ module RailsPreflight
       unless @offline || (mixed_gems | dated_gems).empty?
         names = mixed_gems | dated_gems
         @looked_up = names.size
-        @out.puts "Looking up #{names.size} gems on rubygems.org (--offline skips this)..."
+        status "Looking up #{names.size} gems on rubygems.org (--offline skips this)..."
         found, inconclusive = lookup_on_rubygems(names)
         private_gems.concat(mixed_gems.select { |name| found[name] == false })
         @last_releases = dated_gems.filter_map { |name| [name, found[name]['version_created_at']] if found[name].is_a?(Hash) && found[name]['version_created_at'] }.to_h

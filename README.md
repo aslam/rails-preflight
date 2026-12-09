@@ -127,7 +127,7 @@ Every format renders the same findings. Each finding carries its parts, not only
 | Markdown | `--format markdown` | `rails_preflight_report.md` | issues, PRs, coding agents |
 | JSON | `--format json` | `rails_preflight_report.json` | CI and other tools |
 
-The report is the only file the tool writes. Add `--stdout` to print it instead, for pipes and coding agents: no file is written, and progress goes to stderr so stdout holds only the report. Every run also prints a short summary (counts, then each blocker) for SSH sessions and CI logs.
+The report is the only file the tool writes. Add `--stdout` to print it instead, for pipes and coding agents: no file is written, and progress goes to stderr so stdout holds only the report. Every run also prints a line before each phase (gems, Docker and CI, the code scan with its file count, config and schema), then a short summary (counts, then each blocker), for SSH sessions and CI logs.
 
 ### HTML
 

@@ -79,7 +79,10 @@ class UpgradeAnalyzerTest < Minitest::Test
     assert_equal ["discard"], json["only_current"].map { |finding| finding["gem"] }
     assert_includes run.(:markdown), "## Dual boot: Gemfile.next.lock\n\nOn Rails 6.1.7: Already removed: 0 · Blockers: 0"
     assert_includes run.(:html), %(<h2 id="dual-h">Dual boot: Gemfile.next.lock</h2>)
-    assert_includes $stdout.string, "Dual boot: scanning Gemfile.next.lock for Rails 7.0 too..."
+    assert_includes $stdout.string, "Checking Rails, Ruby and the 2 gems in Gemfile.lock...\n"
+    assert_match(/^Scanning \d+ files for code that Rails 7\.0 or earlier removes\.\.\.$/, $stdout.string)
+    assert_includes $stdout.string, "Dual boot: scanning Gemfile.next.lock for Rails 7.0 too...\n  Checking Rails, Ruby and the 2 gems in Gemfile.next.lock...\n"
+    assert_match(/^  Scanning \d+ files/, $stdout.string, "the second side's lines are indented")
 
     refute JSON.parse(run.(:json, gemfile: "Gemfile.next")).key?("next_lane"), "the next side doesn't compare itself again"
 
