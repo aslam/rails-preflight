@@ -34,10 +34,20 @@ class SummaryCalculatorTest < Minitest::Test
     summary = RailsPreflight::SummaryCalculator.new(results, "6.0", "5.2.8", hops: hops).calculate
 
     assert_equal ["render :text"], summary[:broken].map { |f| f[:message] }
+    assert_equal "One step. No blockers. 1 uses what your Rails already removed.", summary[:verdict]
     assert_empty summary[:blockers]
     assert_equal [["Deprecation Warnings", "render :text", :broken], ["Configuration", "Old defaults", :to_fix]],
                  summary[:before].map { |e| e.values_at(:section, :message, :kind) }
     assert_empty summary[:steps].first[:checks]
+  end
+
+  def test_occurrence_count_says_where_the_matches_are
+    count = ->(*flags) { RailsPreflight::SummaryCalculator.occurrence_count(flags.map { |flag| flag ? { flag => true } : {} }) }
+
+    assert_equal "1 occurrence", count.(nil)
+    assert_equal "1 occurrence, in a migration", count.(:migration)
+    assert_equal "2 occurrences, all in tests", count.(:test, :test)
+    assert_equal "4 occurrences (1 app, 2 test, 1 migration)", count.(nil, :test, :test, :migration)
   end
 
   def test_findings_keep_their_parts_and_section

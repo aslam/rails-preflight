@@ -184,6 +184,17 @@ class DeprecationAnalyzerTest < Minitest::Test
     assert_equal ["packs/billing/lib/invoice_form.rb"], errors[:files].map { |d| d[:file] }
   end
 
+  def test_marks_matches_in_old_migrations
+    write_app_file("db/migrate/20150101000000_add_name.rb", "  deprecated_method")
+    write_app_file("db/post_migrate/20150102000000_drop_name.rb", "  deprecated_method")
+    write_app_file("db/seeds.rb", "  deprecated_method")
+
+    checks = RailsPreflight::DeprecationAnalyzer.new(@tmp_dir, File.join(@db_dir, "deprecations.yml")).run[:checks]
+    hits = checks.first[:files].map { |d| [d[:file], d[:migration]] }.sort
+    assert_equal [["db/migrate/20150101000000_add_name.rb", true], ["db/post_migrate/20150102000000_drop_name.rb", true],
+                  ["db/seeds.rb", nil]], hits
+  end
+
   def test_path_scoped_rule_skips_directories_it_does_not_apply_to
     FileUtils.mkdir_p(File.join(@tmp_dir, "config"))
     File.write(File.join(@tmp_dir, "config", "routes.rb"), "get :show, on: :member\n")

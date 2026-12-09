@@ -2,7 +2,7 @@
 
 3 steps, and Ruby 2.7.2 can stay. 13 blockers, 9 of them gems.
 
-Already broken: 0 · Blockers: 13 · To fix: 9 · Couldn't check: 3
+Already removed: 0 · Blockers: 13 · To fix: 9 · Couldn't check: 3
 
 > For a coding agent: take one step at a time, in order. After each step, run the test suite and fix what fails before starting the next. Leave "Ahead" and "Couldn't check" alone unless asked.
 
@@ -78,10 +78,10 @@ Needs Ruby 2.7.0–3.2: 2.7.2 works. Run `bin/rails app:update` and compare with
 - [ ] **Blocker:** Changing error messages in place (errors[:attr] << msg, errors.messages[:attr] = ..., errors.messages.delete/clear) was removed in Rails 7.0: it now changes a copy, so the error is silently lost. Use errors.add, errors.delete and errors.clear. ([source](https://guides.rubyonrails.org/7_0_release_notes.html#active-model-removals))
   - `app/validators/ed25519_key_validator.rb:9` `record.errors[attribute] << I18n.t('crypto.errors.invalid_key') unless verified?(key)`
   - `app/validators/ed25519_signature_validator.rb:11` `record.errors[attribute] << I18n.t('crypto.errors.invalid_signature') unless verified?(verify_key, signature, message)`
-- [ ] **Blocker:** `ActionMailer::DeliveryJob` and `ActionMailer::Parameterized::DeliveryJob` were removed in Rails 7.0. Mail is delivered by `ActionMailer::MailDeliveryJob`. ([source](https://guides.rubyonrails.org/7_0_release_notes.html#action-mailer-removals))
+- [ ] **Blocker:** `ActionMailer::DeliveryJob` and `ActionMailer::Parameterized::DeliveryJob` were removed in Rails 7.0. Mail is delivered by `ActionMailer::MailDeliveryJob`. ([source](https://guides.rubyonrails.org/7_0_release_notes.html#action-mailer-removals)) · 2 occurrences (1 app, 1 test)
   - `config/initializers/delivery_job.rb:1` `ActionMailer::DeliveryJob.class_eval do`
   - `spec/models/user_spec.rb:178` `expect { user.send_confirmation_instructions }.to have_enqueued_job(ActionMailer::DeliveryJob)`
-- [ ] **Blocker:** `ActiveModel::Errors#keys`, `#values`, `#to_h`, `#slice!` and `#to_xml` were removed in Rails 7.0. Use errors.attribute_names, errors.to_hash or the ActiveModel::Error objects errors.each yields. ([source](https://guides.rubyonrails.org/7_0_release_notes.html#active-model-removals))
+- [ ] **Blocker:** `ActiveModel::Errors#keys`, `#values`, `#to_h`, `#slice!` and `#to_xml` were removed in Rails 7.0. Use errors.attribute_names, errors.to_hash or the ActiveModel::Error objects errors.each yields. ([source](https://guides.rubyonrails.org/7_0_release_notes.html#active-model-removals)) · 3 occurrences (2 app, 1 test)
   - `lib/mastodon/accounts_cli.rb:106` `user.errors.to_h.each do |key, error|`
   - `lib/mastodon/accounts_cli.rb:172` `user.errors.to_h.each do |key, error|`
   - `spec/support/matchers/model/model_have_error_on_field.rb:11` `keys = record.errors.keys`
@@ -92,12 +92,12 @@ Needs Ruby 2.7.0–3.2: 2.7.2 works. Run `bin/rails app:update` and compare with
   - `config/environments/test.rb:31` `config.action_dispatch.show_exceptions = false`
 - [ ] **To fix:** `Rails.application.secrets` was removed in Rails 7.2. Use credentials, or Rails.application.config_for for non-secret settings. ([source](https://guides.rubyonrails.org/7_2_release_notes.html#railties-removals))
   - `config/routes.rb:6` `Sidekiq::Web.set :session_secret, Rails.application.secrets[:secret_key_base]`
-- [ ] **To fix:** `fixture_path` was removed in Rails 7.2. Assign `fixture_paths` instead, which takes an array. ([source](https://guides.rubyonrails.org/7_2_release_notes.html#active-record-removals))
+- [ ] **To fix:** `fixture_path` was removed in Rails 7.2. Assign `fixture_paths` instead, which takes an array. ([source](https://guides.rubyonrails.org/7_2_release_notes.html#active-record-removals)) · 1 occurrence, in a test
   - `spec/rails_helper.rb:37` `config.fixture_path = "#{::Rails.root}/spec/fixtures"`
 
 ## Ahead: removed in 8.0, not needed for 7.0
 
-- [ ] **To fix:** Defining `enum` with keyword arguments was removed in Rails 8.0. Pass the name positionally, e.g. enum :status, { pending: 0 }. ([source](https://guides.rubyonrails.org/8_0_release_notes.html#active-record-removals))
+- [ ] **To fix:** Defining `enum` with keyword arguments was removed in Rails 8.0. Pass the name positionally, e.g. enum :status, { pending: 0 }. ([source](https://guides.rubyonrails.org/8_0_release_notes.html#active-record-removals)) · 14 occurrences (12 app, 2 migration)
   - `app/models/account.rb:78` `enum protocol: [:ostatus, :activitypub]`
   - `app/models/account.rb:79` `enum suspension_origin: [:local, :remote], _prefix: true`
   - `app/models/account_warning.rb:16` `enum action: %i(none disable sensitive silence suspend), _suffix: :action`
