@@ -368,6 +368,16 @@ deprecations:
     guide_link: "https://guides.rubyonrails.org/6_1_release_notes.html#active-support-removals"
     recategorization: "Rails 6.0 -> 6.1"
     fix_effort: low
+  - id: action_view_base_new_without_arguments
+    # ActionView::Base.new, .new() or .new.helper; not .new(lookup_context, assigns, controller)
+    pattern: "\\bActionView::Base\\.new\\b(?!\\s*\\(\\s*[^)\\s]|[ \\t]+[\\w:@'\"\\[{])"
+    message: "Calling 'ActionView::Base.new' with no arguments raises in Rails 6.1, which requires a lookup context, assigns and a controller. Use 'ApplicationController.helpers' for helpers and 'ApplicationController.render' to render templates."
+    removed_in: "6.1"
+    severity: error
+    confidence: "High"
+    guide_link: "https://guides.rubyonrails.org/6_1_release_notes.html#action-view-removals"
+    recategorization: "Rails 6.0 -> 6.1"
+    fix_effort: low
   - id: represent_boolean_as_integer
     pattern: "\\brepresent_boolean_as_integer\\b"
     message: "'config.active_record.sqlite3.represent_boolean_as_integer' was removed in Rails 6.1. Booleans are always stored as integers in SQLite; delete the setting."
