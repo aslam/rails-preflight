@@ -46,6 +46,50 @@ class UpgradeAnalyzerTest < Minitest::Test
     refute_includes report, "no longer depends on sprockets-rails"
   end
 
+  def test_a_dual_boot_report_says_what_only_one_side_has
+    lock = lambda do |rails, discard, cap|
+      <<~LOCKFILE
+        GEM
+          remote: https://rubygems.org/
+          specs:
+            discard (#{discard})
+              activerecord (>= 4.2, < #{cap})
+            railties (#{rails})
+
+        PLATFORMS
+          ruby
+
+        DEPENDENCIES
+          discard
+          railties
+      LOCKFILE
+    end
+    File.write(File.join(@tmp_dir, "Gemfile"), "gem 'railties'\ngem 'discard'\n")
+    File.write(File.join(@tmp_dir, "Gemfile.lock"), lock.("6.0.6", "1.2.0", "7"))
+    File.write(File.join(@tmp_dir, "Gemfile.next"), "gem 'railties'\ngem 'discard'\n")
+    File.write(File.join(@tmp_dir, "Gemfile.next.lock"), lock.("6.1.7", "1.3.0", "8"))
+
+    run = ->(format, gemfile: nil) do
+      RailsPreflight::UpgradeAnalyzer.new("7.0", @tmp_dir, offline: true, format: format, gemfile: gemfile).run
+      File.read(Dir.glob(File.join(@tmp_dir, "rails_preflight_report.{#{format == :markdown ? 'md' : format}}")).first)
+    end
+
+    json = JSON.parse(run.(:json))["next_lane"]
+    assert_equal ["Gemfile.next.lock", "6.1.7"], json.values_at("lockfile", "current_rails")
+    assert_equal ["discard"], json["only_current"].map { |finding| finding["gem"] }
+    assert_includes run.(:markdown), "## Dual boot: Gemfile.next.lock\n\nOn Rails 6.1.7: Already removed: 0 · Blockers: 0"
+    assert_includes run.(:html), %(<h2 id="dual-h">Dual boot: Gemfile.next.lock</h2>)
+    assert_includes $stdout.string, "Checking Rails, Ruby and the 2 gems in Gemfile.lock...\n"
+    assert_match(/^Scanning \d+ files for code that Rails 7\.0 or earlier removes\.\.\.$/, $stdout.string)
+    assert_includes $stdout.string, "Dual boot: scanning Gemfile.next.lock for Rails 7.0 too...\n  Checking Rails, Ruby and the 2 gems in Gemfile.next.lock...\n"
+    assert_match(/^  Scanning \d+ files/, $stdout.string, "the second side's lines are indented")
+
+    refute JSON.parse(run.(:json, gemfile: "Gemfile.next")).key?("next_lane"), "the next side doesn't compare itself again"
+
+    File.rename(File.join(@tmp_dir, "Gemfile.next.lock"), File.join(@tmp_dir, "Gemfile_next.lock")) # bootboot
+    assert_equal "Gemfile_next.lock", JSON.parse(run.(:json))["next_lane"]["lockfile"]
+  end
+
   def test_unknown_target_rails_generates_a_report_instead_of_crashing
     write_lockfile
 

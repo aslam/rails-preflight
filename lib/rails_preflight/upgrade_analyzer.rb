@@ -21,7 +21,7 @@ module RailsPreflight
     # format: :html, :markdown or :json, written into the app as rails_preflight_report.<ext>.
     # stdout: print the report instead of writing it, with progress on stderr, for pipes and coding agents.
     # run returns the summary (nil when there's nothing to upgrade to), so the caller can set the exit code.
-    def initialize(target_rails = nil, project_path = Dir.pwd, offline: false, format: :html, stdout: false, gemfile: nil)
+    def initialize(target_rails = nil, project_path = Dir.pwd, offline: false, format: :html, stdout: false, gemfile: nil, lockfile: nil, status_prefix: "")
       @target_rails = target_rails
       @offline = offline
       @format = format
@@ -33,7 +33,11 @@ module RailsPreflight
       gemfile = File.expand_path(gemfile, project_path) if gemfile
       inside = gemfile&.start_with?(File.join(File.expand_path(project_path), ""))
       @gemfile_path = inside ? gemfile : File.expand_path("Gemfile", project_path)
-      @lockfile_path = "#{@gemfile_path}.lock"
+      # lockfile: for bootboot, whose next lockfile is Gemfile_next.lock beside the one Gemfile.
+      @lockfile_path = lockfile ? File.expand_path(lockfile, project_path) : "#{@gemfile_path}.lock"
+      # Only the default Gemfile looks for the other side of a dual boot, so the other side never recurses.
+      @compare_next = @gemfile_path == File.expand_path("Gemfile", project_path) && lockfile.nil?
+      @status_prefix = status_prefix # indents the dual boot's second scan under its own line
       @rules = YAML.load_file(DATA_PATH)
     end
 
@@ -53,37 +57,8 @@ module RailsPreflight
 
       @out.puts "🔍 Starting Audit: Rails #{current_rails || 'unknown'} → #{@target_rails}..."
 
-      results = []
-      database_rules = @rules.fetch('database_rules', []).select { |rule| Gem::Version.new(rule['since']) <= Gem::Version.new(@target_rails) }
-
-      results << check_rails_version
-      results << check_ruby_version
-      results << scan_gems
-      results << DockerAnalyzer.new(@project_path, checked_ruby: @eol_checked_ruby).run
-      results << DualBootAnalyzer.new(@project_path).run
-      results << GemAnalyzer.new(@project_path, lockfile_specs, hops: upgrade_hops.map { |hop| hop[:version] }, direct: lockfile&.dependencies&.keys || [],
-                                 last_releases: (@last_releases || {} unless @offline), target_released: target_rails_rules&.dig('released')).run
-      results << DeprecationAnalyzer.new(@project_path, target_rails: @target_rails, current_rails: current_rails&.to_s,
-                                         lockfile_path: @lockfile_path).run
-      results << ConfigAnalyzer.new(@project_path, current_rails, target_rails: @target_rails).run
-      results << DatabaseAnalyzer.new(@project_path, database_rules).run
-
-      report_data = {
-        app: File.basename(File.expand_path(@project_path)),
-        target_rails: @target_rails,
-        current_rails: current_rails&.to_s,
-        ruby: app_ruby,
-        offline: @offline,
-        scanned: scanned,
-        looked_up: @looked_up,
-        later_rails: known_rails_versions.select { |v| Gem::Version.correct?(@target_rails) && Gem::Version.new(v) > Gem::Version.new(@target_rails) },
-        results: results
-      }
-
-      # Calculate Summary
-      summary_calc = SummaryCalculator.new(results, @target_rails, current_rails&.to_s, hops: upgrade_hops, app_ruby: app_ruby.first,
-                                           current_max_ruby: current_rails_rules&.dig('max_ruby'))
-      report_data[:summary] = summary_calc.calculate
+      report_data = analyze
+      report_data[:next_lane] = next_lane(report_data) if @compare_next
       summary = report_data[:summary]
       @out.puts "#{"Already removed: #{summary[:broken].size} · " if summary[:broken].any?}Blockers: #{summary[:blockers].size} · To fix: #{summary[:to_fix].size} · Couldn't check: #{summary[:unknowns].size}"
       summary[:broken].each { |b| @out.puts "  ‼ #{b[:section]}: #{b[:message]}" }
@@ -105,7 +80,62 @@ module RailsPreflight
       summary
     end
 
+    protected
+
+    # Every analyzer's results and their summary, as the renderers take them. Prints only lookup progress.
+    def analyze
+      results = []
+      database_rules = @rules.fetch('database_rules', []).select { |rule| Gem::Version.new(rule['since']) <= Gem::Version.new(@target_rails) }
+
+      status "Checking Rails, Ruby and the #{lockfile_specs.size} gems in #{lockfile_name}..."
+      results << check_rails_version
+      results << check_ruby_version
+      results << scan_gems
+      status "Checking Docker, CI and dual boot..."
+      results << DockerAnalyzer.new(@project_path, checked_ruby: @eol_checked_ruby).run
+      results << DualBootAnalyzer.new(@project_path).run
+      results << GemAnalyzer.new(@project_path, lockfile_specs, hops: upgrade_hops.map { |hop| hop[:version] }, direct: lockfile&.dependencies&.keys || [],
+                                 last_releases: (@last_releases || {} unless @offline), target_released: target_rails_rules&.dig('released')).run
+      results << DeprecationAnalyzer.new(@project_path, target_rails: @target_rails, current_rails: current_rails&.to_s,
+                                         lockfile_path: @lockfile_path, status: method(:status)).run
+      status "Checking config and the database schema..."
+      results << ConfigAnalyzer.new(@project_path, current_rails, target_rails: @target_rails).run
+      results << DatabaseAnalyzer.new(@project_path, database_rules).run
+
+      report_data = {
+        app: File.basename(File.expand_path(@project_path)),
+        target_rails: @target_rails,
+        current_rails: current_rails&.to_s,
+        ruby: app_ruby,
+        offline: @offline,
+        scanned: scanned,
+        looked_up: @looked_up,
+        later_rails: known_rails_versions.select { |v| Gem::Version.correct?(@target_rails) && Gem::Version.new(v) > Gem::Version.new(@target_rails) },
+        results: results
+      }
+
+      summary_calc = SummaryCalculator.new(results, @target_rails, current_rails&.to_s, hops: upgrade_hops, app_ruby: app_ruby.first,
+                                           current_max_ruby: current_rails_rules&.dig('max_ruby'))
+      report_data[:summary] = summary_calc.calculate
+      report_data
+    end
+
     private
+
+    # The other side of a dual boot (next_rails' Gemfile.next.lock, or bootboot's Gemfile_next.lock) scanned for the same
+    # target and compared with this one, so the report can say what only one side has. nil without one.
+    def next_lane(report_data)
+      gemfile, lockfile = [%w[Gemfile.next Gemfile.next.lock], %w[Gemfile Gemfile_next.lock]].find { |_, lock| File.exist?(File.join(@project_path, lock)) }
+      return unless gemfile && File.exist?(File.join(@project_path, gemfile))
+
+      @out.puts "Dual boot: scanning #{lockfile} for Rails #{@target_rails} too..."
+      other = UpgradeAnalyzer.new(@target_rails, @project_path, offline: @offline, stdout: @stdout, gemfile: gemfile, lockfile: lockfile, status_prefix: "  ").analyze
+      ReportComparison.new([lockfile_name, JsonReport.new(report_data).generate], [lockfile, JsonReport.new(other).generate])
+    end
+
+    def status(line)
+      @out.puts "#{@status_prefix}#{line}"
+    end
 
     def check_rails_version
       result = { title: "Rails Version", status: :passed, checks: [], confidence: :high }
@@ -252,7 +282,7 @@ module RailsPreflight
       unless @offline || (mixed_gems | dated_gems).empty?
         names = mixed_gems | dated_gems
         @looked_up = names.size
-        @out.puts "Looking up #{names.size} gems on rubygems.org (--offline skips this)..."
+        status "Looking up #{names.size} gems on rubygems.org (--offline skips this)..."
         found, inconclusive = lookup_on_rubygems(names)
         private_gems.concat(mixed_gems.select { |name| found[name] == false })
         @last_releases = dated_gems.filter_map { |name| [name, found[name]['version_created_at']] if found[name].is_a?(Hash) && found[name]['version_created_at'] }.to_h

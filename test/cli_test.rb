@@ -70,6 +70,23 @@ class CliTest < Minitest::Test
     assert_includes rails_preflight("--fail-on", "warnings")[1], "--fail-on must be blockers or broken"
   end
 
+  def test_compare_prints_markdown_for_two_json_reports
+    Dir.mktmpdir do |dir|
+      report = File.join(dir, "a.json")
+      File.write(report, rails_preflight("--format", "json", "--stdout")[0])
+
+      out, err, status = Open3.capture3(RbConfig.ruby, BIN, "compare", report, report)
+      assert status.success?, err
+      assert out.start_with?("# Comparing ")
+      assert out.end_with?("No differences.\n")
+
+      _, err, status = Open3.capture3(RbConfig.ruby, BIN, "compare", report)
+      assert_equal [1, "Usage: rails-preflight compare A.json B.json\n"], [status.exitstatus, err]
+      _, err, = Open3.capture3(RbConfig.ruby, BIN, "compare", report, File.join(dir, "missing.json"))
+      assert_includes err, "No such file"
+    end
+  end
+
   def test_runs_from_inside_an_app_bundled_with_bundler_1
     out, err, status = Open3.capture3(RbConfig.ruby, BIN, "--offline", "--format", "json", "--stdout", "8.1", chdir: APP)
 
