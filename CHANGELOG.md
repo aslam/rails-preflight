@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.0 (2026-12-18)
+
+- "Already broken" is now "Already removed": a match proves the API is gone, not that the code runs. The `broken` kind, JSON `counts.broken` and `--fail-on broken` are unchanged (#37)
+- Matches under `db/migrate` and `db/post_migrate` are marked `migration: true` and counted apart from app code, like tests, in every format (#37)
+- A new rule flags `ActionView::Base.new` with no arguments, removed in Rails 6.1 (#38)
+- JSON reports carry a `scanned` object: the lockfile, its SHA-256, the git commit, and whether the app had uncommitted changes (#39)
+- `rails-preflight compare A.json B.json` prints what's only in A, only in B, changed, and in both, as Markdown (#40)
+- A dual-boot app (`Gemfile.next.lock` or `Gemfile_next.lock`) gets both lockfiles scanned for the same target, and a "Dual boot" section in every format; JSON gets `next_lane` (#40)
+- Status lines before each phase, with counts of gems and files (#40)
+
 ## 0.2.1 (2026-12-08)
 
 - Running it from inside an app whose lockfile was `BUNDLED WITH` Bundler 1.x no longer crashes on Ruby 3.2+ (#35)
